@@ -15,7 +15,7 @@ public final class WorkoutProgram {
     private final UUID id;
     private final UUID userId;
     private String name;
-    private final SplitType splitType;
+    private SplitType splitType;
     private final List<WorkoutDay> days = new ArrayList<>();
     private boolean published = false;
 
@@ -63,6 +63,89 @@ public final class WorkoutProgram {
         validateOverlap(day, exerciseName);
         Exercise exercise = new Exercise(UUID.randomUUID(), exerciseName, muscleGroup, reps, rest);
         day.addExercise(exercise);
+    }
+
+    // ---- Edición ----
+
+    public void rename(String newName, SplitType newSplit) {
+        this.name = requireName(newName);
+        this.splitType = Objects.requireNonNull(newSplit, "La división es obligatoria.");
+    }
+
+    /** Pasa todo lo de un día a otro día libre de la semana. */
+    public void moveDay(DayOfWeek from, DayOfWeek to) {
+        WorkoutDay day = findDayOrThrow(from);
+        if (from == to) {
+            return;
+        }
+        if (days.stream().anyMatch(d -> d.dayOfWeek() == to)) {
+            throw new InvalidWorkoutScheduleException(
+                "Ya existe un día de entrenamiento programado para " + to + "."
+            );
+        }
+        day.moveTo(to);
+    }
+
+    public void removeDay(DayOfWeek dayOfWeek) {
+        WorkoutDay day = findDayOrThrow(dayOfWeek);
+        long left = totalExercises() - day.exercises().size();
+        keepPublishedWithContent(left);
+        days.remove(day);
+    }
+
+    /**
+     * Cambia cualquier dato de un ejercicio, incluso el día en que se hace.
+     * Mantiene el mismo id para no perder la referencia.
+     */
+    public void updateExercise(UUID exerciseId, DayOfWeek targetDay, String exerciseName,
+                               MuscleGroup muscleGroup, Reps reps, RestPeriod rest) {
+        WorkoutDay current = dayOfExercise(exerciseId);
+        WorkoutDay target = findDayOrThrow(targetDay);
+        boolean duplicated = target.exercises().stream()
+            .anyMatch(e -> !e.id().equals(exerciseId) && e.name().equalsIgnoreCase(exerciseName == null ? "" : exerciseName.trim()));
+        if (duplicated) {
+            throw new InvalidWorkoutScheduleException(
+                "El ejercicio \"" + exerciseName.trim() + "\" ya está registrado el " + target.dayOfWeek() + "."
+            );
+        }
+        Exercise updated = new Exercise(exerciseId, exerciseName, muscleGroup, reps, rest);
+        if (current == target) {
+            current.replaceExercise(updated);
+        } else {
+            current.removeExercise(exerciseId);
+            target.addExercise(updated);
+        }
+    }
+
+    public void removeExercise(UUID exerciseId) {
+        WorkoutDay day = dayOfExercise(exerciseId);
+        keepPublishedWithContent(totalExercises() - 1);
+        day.removeExercise(exerciseId);
+    }
+
+    /** Vuelve a borrador, por ejemplo para rehacer el programa desde cero. */
+    public void unpublish() {
+        this.published = false;
+    }
+
+    // un programa publicado no puede quedarse sin ejercicios (se revisa antes de borrar)
+    private void keepPublishedWithContent(long exercisesLeft) {
+        if (published && exercisesLeft == 0) {
+            throw new InvalidWorkoutScheduleException(
+                "Un programa publicado debe tener al menos un ejercicio. Pásalo a borrador si quieres vaciarlo."
+            );
+        }
+    }
+
+    private long totalExercises() {
+        return days.stream().mapToLong(d -> d.exercises().size()).sum();
+    }
+
+    private WorkoutDay dayOfExercise(UUID exerciseId) {
+        return days.stream()
+            .filter(d -> d.findExercise(exerciseId).isPresent())
+            .findFirst()
+            .orElseThrow(() -> new InvalidWorkoutScheduleException("Ese ejercicio no existe en el programa."));
     }
 
     public WorkoutDay reconstructDay(UUID dayId, DayOfWeek dayOfWeek) {

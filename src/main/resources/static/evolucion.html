@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="css/app.css"><title>Evolución · FitSync</title></head>
+<body>
+<main class="wrap">
+  <div class="page-head">
+    <div><h1>Evolución</h1><p>Registra el peso que levantas en cada ejercicio y mira cómo vas mejorando: último peso, récord y la gráfica de tus registros.</p></div>
+  </div>
+  <div class="split">
+    <aside>
+      <div class="list" id="exercises"></div>
+      <form class="panel" id="formLog">
+        <h2>Registrar peso</h2>
+        <div class="rule" id="ruleLog"></div>
+        <div class="field"><label for="lname">Ejercicio</label><input id="lname" list="exNames" required maxlength="120" placeholder="Press de banca"><datalist id="exNames"></datalist></div>
+        <div class="row c2"><div class="field"><label for="ldate">Fecha</label><input id="ldate" type="date" required></div>
+          <div class="field"><label for="lkg">Peso (kg)</label><input id="lkg" type="number" min="0" max="500" step="0.5" required placeholder="0 = corporal"></div></div>
+        <div class="row c2"><div class="field"><label for="lsets">Series</label><input id="lsets" type="number" min="1" max="20" value="3" required></div>
+          <div class="field"><label for="lreps">Reps</label><input id="lreps" type="number" min="1" max="100" value="10" required></div></div>
+        <div class="field"><label for="lnote">Nota (opcional)</label><input id="lnote" maxlength="200" placeholder="Ej.: última serie al fallo"></div>
+        <button class="btn btn-coral" type="submit">Registrar</button>
+      </form>
+    </aside>
+    <section id="detail"></section>
+  </div>
+</main>
+<script src="js/app.js"></script>
+<script>
+let summaries = [], selected = null, entries = [], summary = null, editing = null, confirmId = null;
+let planEx = {}; // ejercicios de las rutinas: nombre -> {sets, reps}
+
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const fmtDate = d => new Date(d + 'T00:00:00').toLocaleDateString('es-PE', {day: 'numeric', month: 'short', year: 'numeric'});
+const shortDate = d => new Date(d + 'T00:00:00').toLocaleDateString('es-PE', {day: 'numeric', month: 'short'});
+const kg = n => (+n).toLocaleString('es-PE', {maximumFractionDigits: 2}) + ' kg';
+const sign = n => (n > 0 ? '+' : '') + (+n).toLocaleString('es-PE', {maximumFractionDigits: 2});
+
+async function load(pick) {
+  const [list, programs] = await Promise.all([api('/progress/exercises' + ownerQS()), listPrograms()]);
+  summaries = list;
+  planEx = {};
+  programs.forEach(p => p.days.forEach(d => d.exercises.forEach(e => { if (!planEx[e.name]) planEx[e.name] = {sets: e.sets, reps: e.repsPerSet}; })));
+  const names = [...new Set([...Object.keys(planEx), ...summaries.map(s => s.exerciseName)])].sort((a, b) => a.localeCompare(b, 'es'));
+  $('#exNames').innerHTML = names.map(n => '<option value="' + esc(n) + '">').join('');
+
+  const wanted = pick || selected || new URLSearchParams(location.search).get('ex');
+  const found = wanted && summaries.find(s => s.exerciseName.toLowerCase() === wanted.toLowerCase());
+  selected = found ? found.exerciseName : (summaries[0] ? summaries[0].exerciseName : null);
+  if (wanted && !found && !pick) $('#lname').value = wanted; // viene de Entrenamiento y aún no tiene registros
+  fillDefaults();
+  renderList();
+  await renderDetail();
+}
+
+function fillDefaults() {
+  $('#ldate').value = today(); $('#ldate').max = today();
+  const p = planEx[$('#lname').value];
+  if (p) { $('#lsets').value = p.sets; $('#lreps').value = p.reps; }
+  const s = summaries.find(x => x.exerciseName.toLowerCase() === $('#lname').value.toLowerCase());
+  if (s && !$('#lkg').value) $('#lkg').value = s.lastKg;
+}
+
+function renderList() {
+  $('#exercises').innerHTML = summaries.length ? summaries.map(s =>
+    '<button class="item' + (s.exerciseName === selected ? ' sel' : '') + '" data-name="' + esc(s.exerciseName) + '"><b>' + esc(s.exerciseName) + '</b><small>' +
+    'Último ' + kg(s.lastKg) + ' · récord ' + kg(s.bestKg) + ' · ' + s.entries + ' registro' + (s.entries === 1 ? '' : 's') + '</small></button>').join('')
+    : '<p class="empty">Aún no registras pesos. Usa el formulario de abajo o el botón «+ Peso» en <a href="entrenamiento.html">Entrenamiento</a>.</p>';
+  document.querySelectorAll('#exercises .item').forEach(b => b.onclick = () => {
+    selected = b.dataset.name; editing = null; confirmId = null; renderList(); renderDetail();
+  });
+}
+
+/** Gráfica de líneas en SVG con el mejor peso de cada día. */
+function chart(points, best) {
+  const W = 640, H = 230, L = 46, R = 16, T = 24, B = 30;
+  const ys = points.map(p => +p.weightKg);
+  let min = Math.min(...ys), max = Math.max(...ys);
+  const pad = Math.max((max - min) * 0.15, 2.5);
+  min = Math.max(0, min - pad); max = max + pad;
+  const x = i => points.length === 1 ? (L + W - R) / 2 : L + i * (W - L - R) / (points.length - 1);
+  const y = v => T + (H - T - B) * (1 - (v - min) / (max - min));
+  const ticks = [0, 1, 2, 3].map(i => min + (max - min) * i / 3);
+  const every = Math.ceil(points.length / 8);
+  return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Evolución del peso">' +
+    ticks.map(t => '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(t) + '" y2="' + y(t) + '"/><text x="' + (L - 8) + '" y="' + (y(t) + 4) + '" text-anchor="end">' + Math.round(t) + '</text>').join('') +
+    (points.length > 1 ? '<polyline class="ln" points="' + points.map((p, i) => x(i) + ',' + y(+p.weightKg)).join(' ') + '"/>' : '') +
+    points.map((p, i) => {
+      const isBest = +p.weightKg === +best;
+      return '<circle class="pt' + (isBest ? ' best' : '') + '" cx="' + x(i) + '" cy="' + y(+p.weightKg) + '" r="' + (isBest ? 5.5 : 4) + '"><title>' + fmtDate(p.date) + ': ' + kg(p.weightKg) + '</title></circle>' +
+        ((i === points.length - 1 || isBest) ? '<text class="val" x="' + x(i) + '" y="' + (y(+p.weightKg) - 10) + '" text-anchor="middle">' + (+p.weightKg) + '</text>' : '') +
+        (i % every === 0 || i === points.length - 1
+          ? '<text x="' + x(i) + '" y="' + (H - 8) + '" text-anchor="' + (points.length > 1 && i === points.length - 1 ? 'end' : points.length > 1 && i === 0 ? 'start' : 'middle') + '">' + shortDate(p.date) + '</text>' : '');
+    }).join('') + '</svg>';
+}
+
+async function renderDetail() {
+  const box = $('#detail');
+  if (!selected) { box.innerHTML = '<div class="panel"><p class="empty">Cuando registres tu primer peso verás aquí su evolución.</p></div>'; return; }
+  const h = await api('/progress/logs?exercise=' + encodeURIComponent(selected) + ownerQS('&'));
+  entries = h.entries; summary = h.summary;
+  if (!summary) { selected = null; return load(); }
+  const s = summary, ch = +s.changeKg;
+
+  const rows = entries.map(e => {
+    if (editing === e.id) {
+      return '<tr><td colspan="6"><form class="inline-form" data-edit="' + e.id + '"><div class="rule"></div>' +
+        '<div class="row c5"><div class="field"><label>Fecha</label><input name="date" type="date" required max="' + today() + '" value="' + e.date + '"></div>' +
+        '<div class="field"><label>Peso (kg)</label><input name="kg" type="number" min="0" max="500" step="0.5" required value="' + (+e.weightKg) + '"></div>' +
+        '<div class="field"><label>Series</label><input name="sets" type="number" min="1" max="20" required value="' + e.sets + '"></div>' +
+        '<div class="field"><label>Reps</label><input name="reps" type="number" min="1" max="100" required value="' + e.reps + '"></div>' +
+        '<div class="field"><label>Nota</label><input name="note" maxlength="200" value="' + esc(e.note || '') + '"></div></div>' +
+        '<div class="row c2"><div class="field"><label>Ejercicio</label><input name="name" list="exNames" required maxlength="120" value="' + esc(e.exerciseName) + '"></div><div></div></div>' +
+        '<div class="foot"><button type="button" class="btn-sm" data-close>Cancelar</button><button class="btn-sm solid">Guardar cambios</button></div></form></td></tr>';
+    }
+    const acts = confirmId === e.id
+      ? '<span class="confirm">¿Seguro?</span><button class="btn-sm danger" data-del="' + e.id + '">Sí, eliminar</button><button class="btn-sm" data-cancel>Cancelar</button>'
+      : '<button class="btn-sm" data-edit-open="' + e.id + '">Editar</button><button class="btn-sm danger" data-ask="' + e.id + '">Eliminar</button>';
+    return '<tr><td>' + fmtDate(e.date) + '</td><td><b>' + kg(e.weightKg) + '</b></td><td>' + e.sets + ' × ' + e.reps + '</td><td>' + kg(e.estimatedOneRepMax) + '</td>' +
+      '<td style="color:var(--text-mid)">' + esc(e.note || '') + '</td><td><div class="mini-acts">' + acts + '</div></td></tr>';
+  }).join('');
+
+  box.innerHTML = '<div class="stack">' +
+    '<div class="kpis k4"><div class="kpi"><b>' + (+s.lastKg) + ' <small>kg</small></b><span>último peso (' + shortDate(s.lastDate) + ')</span></div>' +
+    '<div class="kpi"><b>' + (+s.bestKg) + ' <small>kg</small></b><span>récord (' + shortDate(s.bestDate) + ')</span></div>' +
+    '<div class="kpi"><b class="' + (ch > 0 ? 'up' : ch < 0 ? 'down' : '') + '">' + sign(ch) + ' <small>kg</small></b><span>desde el primer registro</span></div>' +
+    '<div class="kpi"><b>' + (+s.bestEstimatedOneRepMax) + ' <small>kg</small></b><span>1RM estimado (Epley)</span></div></div>' +
+    '<div class="panel"><h2>' + esc(s.exerciseName) + '</h2>' + chart(s.points, s.bestKg) + '</div>' +
+    '<div class="panel"><h2>Registros (' + entries.length + ')</h2><div class="rule" id="ruleList"></div>' +
+    '<table class="simple"><thead><tr><th>Fecha</th><th>Peso</th><th>Series × reps</th><th>1RM est.</th><th>Nota</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+
+  box.querySelectorAll('[data-edit-open]').forEach(b => b.onclick = () => { editing = b.dataset.editOpen; confirmId = null; renderDetail(); });
+  box.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { editing = null; renderDetail(); });
+  box.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => { confirmId = b.dataset.ask; editing = null; renderDetail(); });
+  box.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => { confirmId = null; renderDetail(); });
+  box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    try { await api('/progress/logs/' + b.dataset.del, 'DELETE'); confirmId = null; await load(); toast('Registro eliminado'); }
+    catch (e) { showRule($('#ruleList'), e.message); }
+  });
+  box.querySelectorAll('form[data-edit]').forEach(f => f.onsubmit = async ev => {
+    ev.preventDefault();
+    const v = n => f.elements[n].value;
+    try {
+      await api('/progress/logs/' + f.dataset.edit, 'PUT', {exerciseName: v('name'), date: v('date'), weightKg: +v('kg'), sets: +v('sets'), reps: +v('reps'), note: v('note')});
+      editing = null; await load(v('name')); toast('Registro actualizado');
+    } catch (e) { showRule($('.rule', f), e.message); }
+  });
+}
+
+$('#lname').addEventListener('change', () => { $('#lkg').value = ''; fillDefaults(); });
+$('#formLog').onsubmit = async ev => {
+  ev.preventDefault();
+  clearRule($('#ruleLog'));
+  try {
+    const name = $('#lname').value.trim();
+    await api('/progress/logs', 'POST', {userId: ownerId(), exerciseName: name, date: $('#ldate').value, weightKg: +$('#lkg').value,
+      sets: +$('#lsets').value, reps: +$('#lreps').value, note: $('#lnote').value});
+    $('#lnote').value = '';
+    await load(name); toast('Peso registrado');
+  } catch (e) { showRule($('#ruleLog'), e.message); }
+};
+start('evolucion', () => load());
+</script>
+</body></html>

@@ -9,4 +9,6 @@ import java.util.UUID;
 public interface SpringDataSupplementJpaRepository extends JpaRepository<SupplementPlanJpaEntity, UUID> {
 
     List<SupplementPlanJpaEntity> findByUserId(UUID userId);
+
+    List<SupplementPlanJpaEntity> findByProgramId(UUID programId);
 }

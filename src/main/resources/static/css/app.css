@@ -179,7 +179,40 @@ table.simple th{color:var(--text-mid);font-weight:500}
 .preview{display:flex;align-items:center;gap:8px;font:700 18px 'Space Grotesk',sans-serif;margin:6px 0 14px}
 .preview i{width:11px;height:11px;border-radius:3px;transform:rotate(45deg)}
 
+/* ---- edición de rutinas y registro de pesos ---- */
+.btn-sm{font:600 12.5px 'Inter',sans-serif;padding:5px 10px;border-radius:var(--r-sm);border:1px solid var(--line);background:transparent;color:var(--text-mid);cursor:pointer}
+.btn-sm:hover{color:var(--text-hi);border-color:var(--text-mid)}
+.btn-sm.danger{color:var(--danger);border-color:#5a3434}.btn-sm.danger:hover{background:#2a1717}
+.btn-sm.solid{background:var(--coral);border-color:var(--coral);color:#1A0E0A}
+.btn-sm.teal{background:var(--teal);border-color:var(--teal);color:#06211f}
+.mini-acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ex.edit{grid-template-columns:1fr auto auto auto auto}
+.ex .mini-acts{justify-content:flex-end}
+.daycard .dh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.daycard .dh h3{margin:0}
+.inline-form{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:14px;margin:8px 0 10px}
+.inline-form .row{margin-bottom:10px}
+.inline-form .field{margin-bottom:0}
+.inline-form input,.inline-form select{padding:8px 10px;font-size:14px}
+.inline-form .foot{display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.inline-form .hint{flex:1;color:var(--text-mid);font-size:12.5px}
+.row.c4{grid-template-columns:repeat(4,1fr)}.row.c5{grid-template-columns:2fr 1fr 1fr 1fr 1fr}
+.confirm{color:var(--danger);font-size:13px}
+.chart{width:100%;height:auto;display:block}
+.chart text{fill:var(--text-low);font:11px 'Inter',sans-serif}
+.chart .grid{stroke:var(--line)}
+.chart .ln{fill:none;stroke:var(--coral);stroke-width:2.5}
+.chart .pt{fill:var(--teal)}
+.chart .pt.best{fill:var(--coral)}
+.chart .val{fill:var(--text-hi);font-weight:600}
+.kpis.k4{grid-template-columns:repeat(4,1fr)}
+.kpi b small{font:500 14px 'Inter',sans-serif;color:var(--text-mid)}
+.up{color:var(--teal)}.down{color:var(--danger)}
+table.simple td .mini-acts{justify-content:flex-end}
+
 @media(max-width:860px){
-  .today,.plans,.kpis{grid-template-columns:1fr}
+  .today,.plans,.kpis,.kpis.k4{grid-template-columns:1fr}
+  .row.c4,.row.c5{grid-template-columns:1fr 1fr}
+  .ex.edit{grid-template-columns:1fr}
   .athletes .row-a{grid-template-columns:1fr}
 }

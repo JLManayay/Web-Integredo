@@ -27,9 +27,25 @@ public class WorkoutDtos {
         @Min(0) long restSeconds
     ) {}
 
-    public record ExerciseResponse(UUID id, String name, String muscleGroup, String reps, String rest) {
+    public record UpdateWorkoutProgramRequest(@NotBlank String name, @NotNull SplitType splitType) {}
+
+    public record MoveDayRequest(@NotNull DayOfWeek dayOfWeek) {}
+
+    // mismo formato que AddExerciseRequest: el día también se puede cambiar
+    public record UpdateExerciseRequest(
+        @NotNull DayOfWeek dayOfWeek,
+        @NotBlank String exerciseName,
+        @NotBlank String muscleGroup,
+        @Min(1) @Max(10) int sets,
+        @Min(1) @Max(100) int repsPerSet,
+        @Min(0) long restSeconds
+    ) {}
+
+    public record ExerciseResponse(UUID id, String name, String muscleGroup, String reps, String rest,
+                                   int sets, int repsPerSet, long restSeconds) {
         public static ExerciseResponse from(Exercise e) {
-            return new ExerciseResponse(e.id(), e.name(), e.muscleGroup().name(), e.reps().toString(), e.rest().toString());
+            return new ExerciseResponse(e.id(), e.name(), e.muscleGroup().name(), e.reps().toString(), e.rest().toString(),
+                e.reps().sets(), e.reps().repsPerSet(), e.rest().seconds());
         }
     }
 

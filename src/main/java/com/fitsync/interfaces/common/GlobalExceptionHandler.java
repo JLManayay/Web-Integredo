@@ -4,6 +4,7 @@ import com.fitsync.application.identity.ForbiddenException;
 import com.fitsync.application.identity.PlanRequiredException;
 import com.fitsync.application.identity.UnauthorizedException;
 import com.fitsync.domain.identity.InvalidUserException;
+import com.fitsync.domain.progress.InvalidWeightLogException;
 import com.fitsync.domain.supplement.InvalidSupplementPlanException;
 import com.fitsync.domain.tracking.InvalidCheckInException;
 import com.fitsync.domain.workout.InvalidWorkoutScheduleException;
@@ -46,7 +47,7 @@ public class GlobalExceptionHandler {
     }
 
     /** Reglas de Identidad (correo repetido, entrenador sin Pro...) y del registro diario */
-    @ExceptionHandler({InvalidUserException.class, InvalidCheckInException.class})
+    @ExceptionHandler({InvalidUserException.class, InvalidCheckInException.class, InvalidWeightLogException.class})
     public ResponseEntity<ErrorResponse> handleBusinessRule(RuntimeException ex, HttpServletRequest request) {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
     }

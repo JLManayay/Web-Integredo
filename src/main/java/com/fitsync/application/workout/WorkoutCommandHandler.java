@@ -45,6 +45,51 @@ public class WorkoutCommandHandler {
         return workoutRepository.save(program);
     }
 
+    // ---- Edición y eliminación ----
+
+    public WorkoutProgram handle(UpdateWorkoutProgramCommand command) {
+        WorkoutProgram program = findOrThrow(command.workoutProgramId());
+        program.rename(command.name(), command.splitType());
+        return workoutRepository.save(program);
+    }
+
+    public WorkoutProgram handle(UnpublishWorkoutProgramCommand command) {
+        WorkoutProgram program = findOrThrow(command.workoutProgramId());
+        program.unpublish();
+        return workoutRepository.save(program);
+    }
+
+    public WorkoutProgram handle(MoveDayCommand command) {
+        WorkoutProgram program = findOrThrow(command.workoutProgramId());
+        program.moveDay(command.from(), command.to());
+        return workoutRepository.save(program);
+    }
+
+    public WorkoutProgram handle(RemoveDayCommand command) {
+        WorkoutProgram program = findOrThrow(command.workoutProgramId());
+        program.removeDay(command.dayOfWeek());
+        return workoutRepository.save(program);
+    }
+
+    public WorkoutProgram handle(UpdateExerciseCommand command) {
+        WorkoutProgram program = findOrThrow(command.workoutProgramId());
+        program.updateExercise(
+            command.exerciseId(),
+            command.dayOfWeek(),
+            command.exerciseName(),
+            MuscleGroup.of(command.muscleGroup()),
+            Reps.of(command.sets(), command.repsPerSet()),
+            RestPeriod.ofSeconds(command.restSeconds())
+        );
+        return workoutRepository.save(program);
+    }
+
+    public WorkoutProgram handle(RemoveExerciseCommand command) {
+        WorkoutProgram program = findOrThrow(command.workoutProgramId());
+        program.removeExercise(command.exerciseId());
+        return workoutRepository.save(program);
+    }
+
     private WorkoutProgram findOrThrow(UUID programId) {
         return workoutRepository.findById(programId)
             .orElseThrow(() -> new InvalidWorkoutScheduleException(

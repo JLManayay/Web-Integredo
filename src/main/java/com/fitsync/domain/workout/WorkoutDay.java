@@ -5,12 +5,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 public final class WorkoutDay {
 
     private final UUID id;
-    private final DayOfWeek dayOfWeek;
+    private DayOfWeek dayOfWeek;
     private final List<Exercise> exercises = new ArrayList<>();
 
     WorkoutDay(UUID id, DayOfWeek dayOfWeek) {
@@ -20,6 +21,28 @@ public final class WorkoutDay {
 
     void addExercise(Exercise exercise) {
         this.exercises.add(exercise);
+    }
+
+    // el agregado ya revisó que el día destino esté libre
+    void moveTo(DayOfWeek newDay) {
+        this.dayOfWeek = Objects.requireNonNull(newDay);
+    }
+
+    Optional<Exercise> findExercise(UUID exerciseId) {
+        return exercises.stream().filter(e -> e.id().equals(exerciseId)).findFirst();
+    }
+
+    void replaceExercise(Exercise updated) {
+        for (int i = 0; i < exercises.size(); i++) {
+            if (exercises.get(i).id().equals(updated.id())) {
+                exercises.set(i, updated);
+                return;
+            }
+        }
+    }
+
+    void removeExercise(UUID exerciseId) {
+        exercises.removeIf(e -> e.id().equals(exerciseId));
     }
 
     public Exercise reconstructExercise(UUID exerciseId, String name, MuscleGroup muscleGroup,

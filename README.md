@@ -16,6 +16,8 @@ Esta carpeta es la versión ampliada. Agrega lo que la landing ofrecía y faltab
 | Adherencia e historial | `index.html` (panel Hoy), `progreso.html`, contexto `tracking` | El atleta marca entrenamientos y dosis cumplidos; se calcula el % semanal. Historial de 12 semanas solo en Pro. |
 | Entrenador y marca blanca | `atletas.html`, contexto `coach` | Un entrenador Pro agrega atletas por correo, ve su semana y su adherencia, y define nombre y color de marca que ven sus atletas. |
 | Recordatorios de dosis | panel Hoy de `index.html` | Estado de cada dosis del día (pendiente, atrasada, tomada) y aviso del navegador a la hora de cada una mientras FitSync está abierto. |
+| Editar y eliminar (v2.1) | `entrenamiento.html`, contexto `workout` | Cambiar nombre y división del programa, mover un día a otro, editar cualquier dato de un ejercicio (incluso su día) y eliminar ejercicios, días o el programa. Un programa publicado no puede quedarse sin ejercicios. |
+| Registro de pesos (v2.1) | `evolucion.html` y botón «+ Peso», contexto `progress` | Peso, series y reps por ejercicio y fecha; último peso, récord, cambio desde el inicio, 1RM estimado y gráfica. Los registros se pueden editar o eliminar. |
 
 **Cuentas de prueba** (se crean al arrancar): `demo@fitsync.com` (atleta) y `entrenador@fitsync.com` (entrenador), ambas con la contraseña `demo1234`.
 

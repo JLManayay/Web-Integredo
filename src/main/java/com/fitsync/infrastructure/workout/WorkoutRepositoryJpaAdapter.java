@@ -34,6 +34,11 @@ public class WorkoutRepositoryJpaAdapter implements WorkoutRepository {
         return jpaRepository.findByUserIdOrderByNameAsc(userId).stream().map(this::toDomain).toList();
     }
 
+    @Override
+    public void delete(WorkoutProgram program) {
+        jpaRepository.deleteById(program.id());
+    }
+
     // ---- Dominio -> JPA ----
     private WorkoutProgramJpaEntity toJpaEntity(WorkoutProgram program) {
         WorkoutProgramJpaEntity entity = new WorkoutProgramJpaEntity(

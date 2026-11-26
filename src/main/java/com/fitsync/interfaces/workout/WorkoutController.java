@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
+import java.time.DayOfWeek;
 import java.util.List;
 import java.util.UUID;
 
@@ -20,11 +21,14 @@ public class WorkoutController {
 
     private final WorkoutCommandHandler commandHandler;
     private final WorkoutQueryHandler queryHandler;
+    private final WorkoutProgramRemoval removal;
     private final AccessGuard guard;
 
-    public WorkoutController(WorkoutCommandHandler commandHandler, WorkoutQueryHandler queryHandler, AccessGuard guard) {
+    public WorkoutController(WorkoutCommandHandler commandHandler, WorkoutQueryHandler queryHandler,
+                             WorkoutProgramRemoval removal, AccessGuard guard) {
         this.commandHandler = commandHandler;
         this.queryHandler = queryHandler;
+        this.removal = removal;
         this.guard = guard;
     }
 
@@ -71,6 +75,55 @@ public class WorkoutController {
     public WorkoutProgramResponse publish(CurrentUser me, @PathVariable UUID id) {
         accessible(me, id);
         return WorkoutProgramResponse.from(commandHandler.handle(new PublishWorkoutProgramCommand(id)));
+    }
+
+    // ---- Edición y eliminación ----
+
+    @PutMapping("/{id}")
+    public WorkoutProgramResponse update(CurrentUser me, @PathVariable UUID id, @Valid @RequestBody UpdateWorkoutProgramRequest request) {
+        accessible(me, id);
+        return WorkoutProgramResponse.from(commandHandler.handle(new UpdateWorkoutProgramCommand(id, request.name(), request.splitType())));
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(CurrentUser me, @PathVariable UUID id) {
+        accessible(me, id);
+        removal.handle(new DeleteWorkoutProgramCommand(id));
+    }
+
+    @PostMapping("/{id}/unpublish")
+    public WorkoutProgramResponse unpublish(CurrentUser me, @PathVariable UUID id) {
+        accessible(me, id);
+        return WorkoutProgramResponse.from(commandHandler.handle(new UnpublishWorkoutProgramCommand(id)));
+    }
+
+    @PutMapping("/{id}/days/{day}")
+    public WorkoutProgramResponse moveDay(CurrentUser me, @PathVariable UUID id, @PathVariable DayOfWeek day,
+                                          @Valid @RequestBody MoveDayRequest request) {
+        accessible(me, id);
+        return WorkoutProgramResponse.from(commandHandler.handle(new MoveDayCommand(id, day, request.dayOfWeek())));
+    }
+
+    @DeleteMapping("/{id}/days/{day}")
+    public WorkoutProgramResponse removeDay(CurrentUser me, @PathVariable UUID id, @PathVariable DayOfWeek day) {
+        accessible(me, id);
+        return WorkoutProgramResponse.from(commandHandler.handle(new RemoveDayCommand(id, day)));
+    }
+
+    @PutMapping("/{id}/exercises/{exerciseId}")
+    public WorkoutProgramResponse updateExercise(CurrentUser me, @PathVariable UUID id, @PathVariable UUID exerciseId,
+                                                 @Valid @RequestBody UpdateExerciseRequest request) {
+        accessible(me, id);
+        return WorkoutProgramResponse.from(commandHandler.handle(new UpdateExerciseCommand(
+            id, exerciseId, request.dayOfWeek(), request.exerciseName(), request.muscleGroup(),
+            request.sets(), request.repsPerSet(), request.restSeconds())));
+    }
+
+    @DeleteMapping("/{id}/exercises/{exerciseId}")
+    public WorkoutProgramResponse removeExercise(CurrentUser me, @PathVariable UUID id, @PathVariable UUID exerciseId) {
+        accessible(me, id);
+        return WorkoutProgramResponse.from(commandHandler.handle(new RemoveExerciseCommand(id, exerciseId)));
     }
 
     /** El programa debe ser del usuario o de un atleta a su cargo. */

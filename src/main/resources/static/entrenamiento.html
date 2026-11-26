@@ -3,7 +3,7 @@
 <body>
 <main class="wrap">
   <div class="page-head">
-    <div><h1>Entrenamiento</h1><p>Arma tu programa por días y ejercicios. El sistema valida las reglas de negocio antes de guardar.</p></div>
+    <div><h1>Entrenamiento</h1><p>Arma tu programa por días y ejercicios, edita o elimina lo que necesites y registra el peso que levantas. El sistema valida las reglas de negocio antes de guardar.</p></div>
   </div>
   <div class="split">
     <aside>
@@ -22,13 +22,59 @@
 <script src="js/app.js"></script>
 <script>
 let programs = [], selected = null;
-const MUSCLES = ['Pecho','Espalda','Piernas','Hombros','Bíceps','Tríceps','Core'];
+let open = null;      // formulario abierto: {kind:'prog'|'ex'|'log'|'move', id}
+let confirmKey = null; // qué se está por eliminar (pide confirmación en la misma pantalla)
+let lastKg = {};      // último peso registrado por ejercicio, para precargar el formulario
+const MUSCLES = ['Pecho','Espalda','Piernas','Hombros','Bíceps','Tríceps','Core','Abdomen','Glúteos','Cuádriceps','Isquiosurales','Pantorrillas','Aductores','Abductores'];
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 
 async function load(selectId) {
-  programs = await listPrograms();
+  const [list, progress] = await Promise.all([listPrograms(), api('/progress/exercises' + ownerQS()).catch(() => [])]);
+  programs = list;
+  lastKg = {};
+  progress.forEach(s => { lastKg[s.exerciseName.toLowerCase()] = s.lastKg; });
   if (selectId) selected = selectId;
   if (!programs.find(p => p.id === selected)) selected = programs.length ? programs[0].id : null;
   renderList(); renderDetail();
+}
+
+const muscleOptions = cur => (MUSCLES.includes(cur) || !cur ? MUSCLES : [cur, ...MUSCLES])
+  .map(m => '<option' + (m === cur ? ' selected' : '') + '>' + esc(m) + '</option>').join('');
+const isOpen = (kind, id) => open && open.kind === kind && open.id === id;
+
+/** Botón eliminar que primero pide confirmación en la misma fila. */
+function delBtn(key, label) {
+  return confirmKey === key
+    ? '<span class="confirm">¿Seguro?</span><button class="btn-sm danger" data-del="' + key + '">Sí, eliminar</button><button class="btn-sm" data-cancel>Cancelar</button>'
+    : '<button class="btn-sm danger" data-ask="' + key + '">' + label + '</button>';
+}
+
+function exerciseRow(p, d, e, days) {
+  let html = '<div class="ex edit"><b>' + esc(e.name) + '</b><span>' + esc(e.muscleGroup) + '</span><span>' + e.reps + '</span><span>descanso ' + e.rest + '</span>' +
+    '<div class="mini-acts"><button class="btn-sm teal" data-open="log" data-id="' + e.id + '">+ Peso</button>' +
+    '<button class="btn-sm" data-open="ex" data-id="' + e.id + '">Editar</button>' + delBtn('ex:' + e.id, 'Eliminar') + '</div></div>';
+  if (isOpen('ex', e.id)) {
+    html += '<form class="inline-form" data-form="ex" data-id="' + e.id + '"><div class="rule"></div>' +
+      '<div class="row c2"><div class="field"><label>Ejercicio</label><input name="name" required maxlength="120" value="' + esc(e.name) + '"></div>' +
+      '<div class="field"><label>Grupo muscular</label><select name="muscle">' + muscleOptions(e.muscleGroup) + '</select></div></div>' +
+      '<div class="row c4"><div class="field"><label>Día</label><select name="day">' + days.map(x => '<option value="' + x.dayOfWeek + '"' + (x.dayOfWeek === d.dayOfWeek ? ' selected' : '') + '>' + DAY_ES[x.dayOfWeek] + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label>Series</label><input name="sets" type="number" min="1" max="10" required value="' + e.sets + '"></div>' +
+      '<div class="field"><label>Reps</label><input name="reps" type="number" min="1" max="100" required value="' + e.repsPerSet + '"></div>' +
+      '<div class="field"><label>Descanso (s)</label><input name="rest" type="number" min="0" max="600" required value="' + e.restSeconds + '"></div></div>' +
+      '<div class="foot"><button type="button" class="btn-sm" data-close>Cancelar</button><button class="btn-sm solid">Guardar cambios</button></div></form>';
+  }
+  if (isOpen('log', e.id)) {
+    const prev = lastKg[e.name.toLowerCase()];
+    html += '<form class="inline-form" data-form="log" data-name="' + esc(e.name) + '"><div class="rule"></div>' +
+      '<div class="row c5"><div class="field"><label>Fecha</label><input name="date" type="date" required max="' + today() + '" value="' + today() + '"></div>' +
+      '<div class="field"><label>Peso (kg)</label><input name="kg" type="number" min="0" max="500" step="0.5" required value="' + (prev != null ? prev : '') + '" placeholder="0 = corporal"></div>' +
+      '<div class="field"><label>Series</label><input name="sets" type="number" min="1" max="20" required value="' + e.sets + '"></div>' +
+      '<div class="field"><label>Reps</label><input name="reps" type="number" min="1" max="100" required value="' + e.repsPerSet + '"></div>' +
+      '<div class="field"><label>Nota</label><input name="note" maxlength="200" placeholder="opcional"></div></div>' +
+      '<div class="foot"><span class="hint">' + (prev != null ? 'Último registro: ' + prev + ' kg. ' : '') + '<a href="evolucion.html?ex=' + encodeURIComponent(e.name) + '" style="color:var(--teal)">Ver evolución</a></span>' +
+      '<button type="button" class="btn-sm" data-close>Cancelar</button><button class="btn-sm teal">Registrar peso</button></div></form>';
+  }
+  return html;
 }
 
 function renderList() {
@@ -36,24 +82,39 @@ function renderList() {
     '<button class="item' + (p.id === selected ? ' sel' : '') + '" data-id="' + p.id + '"><b>' + esc(p.name) + '</b><small>' +
     SPLIT_ES[p.splitType] + ' · ' + p.days.length + ' días</small></button>').join('')
     : '<p class="empty">Aún no tienes programas. Crea el primero abajo.</p>';
-  document.querySelectorAll('#programs .item').forEach(b => b.onclick = () => { selected = b.dataset.id; renderList(); renderDetail(); });
+  document.querySelectorAll('#programs .item').forEach(b => b.onclick = () => { selected = b.dataset.id; open = null; confirmKey = null; renderList(); renderDetail(); });
 }
 
 function renderDetail() {
   const p = programs.find(x => x.id === selected);
   if (!p) { $('#detail').innerHTML = '<div class="panel"><p class="empty">Selecciona o crea un programa para ver su detalle.</p></div>'; return; }
   const days = [...p.days].sort((a, b) => DAYS.indexOf(a.dayOfWeek) - DAYS.indexOf(b.dayOfWeek));
+  const used = days.map(d => d.dayOfWeek);
   const daysHtml = days.length ? days.map(d =>
-    '<div class="daycard"><h3>' + DAY_ES[d.dayOfWeek] + '</h3>' + (d.exercises.length
-      ? d.exercises.map(e => '<div class="ex"><b>' + esc(e.name) + '</b><span>' + esc(e.muscleGroup) + '</span><span>' + e.reps + '</span><span>descanso ' + e.rest + '</span></div>').join('')
+    '<div class="daycard"><div class="dh"><h3>' + DAY_ES[d.dayOfWeek] + '</h3><div class="mini-acts">' +
+    '<button class="btn-sm" data-open="move" data-id="' + d.dayOfWeek + '">Cambiar día</button>' + delBtn('day:' + d.dayOfWeek, 'Eliminar día') + '</div></div>' +
+    (isOpen('move', d.dayOfWeek)
+      ? '<form class="inline-form" data-form="move" data-id="' + d.dayOfWeek + '"><div class="rule"></div><div class="row c2"><div class="field"><label>Mover todo el ' + DAY_ES[d.dayOfWeek].toLowerCase() + ' a</label><select name="to">' +
+        DAYS.filter(x => !used.includes(x)).map(x => '<option value="' + x + '">' + DAY_ES[x] + '</option>').join('') + '</select></div><div></div></div>' +
+        '<div class="foot"><button type="button" class="btn-sm" data-close>Cancelar</button><button class="btn-sm solid"' + (used.length === 7 ? ' disabled' : '') + '>Mover</button></div></form>'
+      : '') +
+    (d.exercises.length
+      ? d.exercises.map(e => exerciseRow(p, d, e, days)).join('')
       : '<p class="empty">Día sin ejercicios todavía.</p>') + '</div>').join('')
     : '<p class="empty">Este programa no tiene días. Agrega el primero con el formulario de abajo.</p>';
+
+  const progForm = isOpen('prog', p.id)
+    ? '<form class="inline-form" data-form="prog"><div class="rule"></div><div class="row c2"><div class="field"><label>Nombre</label><input name="name" required maxlength="120" value="' + esc(p.name) + '"></div>' +
+      '<div class="field"><label>División</label><select name="split">' + Object.keys(SPLIT_ES).map(k => '<option value="' + k + '"' + (k === p.splitType ? ' selected' : '') + '>' + SPLIT_ES[k] + '</option>').join('') + '</select></div></div>' +
+      '<div class="foot"><button type="button" class="btn-sm" data-close>Cancelar</button><button class="btn-sm solid">Guardar</button></div></form>'
+    : '';
 
   $('#detail').innerHTML =
     '<div class="stack"><div class="panel"><div class="detail-head"><div><h2>' + esc(p.name) + '</h2>' +
     '<span class="chip">' + SPLIT_ES[p.splitType] + '</span> <span class="chip ' + (p.published ? 'ok' : 'draft') + '">' + (p.published ? 'Publicado' : 'Borrador') + '</span></div>' +
-    (p.published ? '' : '<button class="btn btn-teal" id="btnPublish">Publicar programa</button>') + '</div>' +
-    '<div class="rule" id="rulePub"></div>' + daysHtml + '</div>' +
+    '<div class="mini-acts">' + (p.published ? '<button class="btn-sm" id="btnUnpublish">Pasar a borrador</button>' : '<button class="btn btn-teal" id="btnPublish">Publicar programa</button>') +
+    '<button class="btn-sm" data-open="prog" data-id="' + p.id + '">Editar</button>' + delBtn('prog:' + p.id, 'Eliminar programa') + '</div></div>' +
+    '<div class="rule" id="rulePub"></div>' + progForm + daysHtml + '</div>' +
 
     '<div class="row c2" style="align-items:start">' +
     '<form class="panel" id="formDay"><h2>Agregar día</h2><div class="rule" id="ruleDay"></div>' +
@@ -79,6 +140,50 @@ function renderDetail() {
     sets: +$('#esets').value, repsPerSet: +$('#ereps').value, restSeconds: +$('#erest').value}), 'Ejercicio agregado'); };
   const bp = $('#btnPublish');
   if (bp) bp.onclick = () => run($('#rulePub'), () => api('/workout-programs/' + p.id + '/publish', 'POST'), 'Programa publicado');
+  const bu = $('#btnUnpublish');
+  if (bu) bu.onclick = () => run($('#rulePub'), () => api('/workout-programs/' + p.id + '/unpublish', 'POST'), 'Programa en borrador');
+
+  const base = '/workout-programs/' + p.id;
+  const detail = $('#detail');
+  detail.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
+    open = isOpen(b.dataset.open, b.dataset.id) ? null : {kind: b.dataset.open, id: b.dataset.id};
+    confirmKey = null; renderDetail();
+  });
+  detail.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { open = null; renderDetail(); });
+  detail.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => { confirmKey = b.dataset.ask; open = null; renderDetail(); });
+  detail.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => { confirmKey = null; renderDetail(); });
+  detail.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    const [kind, id] = b.dataset.del.split(':');
+    confirmKey = null;
+    try {
+      if (kind === 'prog') { await api(base, 'DELETE'); selected = null; await load(); toast('Programa eliminado'); return; }
+      if (kind === 'day') await api(base + '/days/' + id, 'DELETE');
+      if (kind === 'ex') await api(base + '/exercises/' + id, 'DELETE');
+      await load(p.id); toast(kind === 'day' ? 'Día eliminado' : 'Ejercicio eliminado');
+    } catch (e) { renderDetail(); showRule($('#rulePub'), e.message); }
+  });
+
+  // formularios en línea: guardan y se cierran; si hay error, el mensaje queda dentro del formulario
+  detail.querySelectorAll('form[data-form]').forEach(f => f.onsubmit = async ev => {
+    ev.preventDefault();
+    const v = n => f.elements[n].value, box = $('.rule', f);
+    clearRule(box);
+    try {
+      if (f.dataset.form === 'prog') {
+        await api(base, 'PUT', {name: v('name'), splitType: v('split')});
+      } else if (f.dataset.form === 'move') {
+        await api(base + '/days/' + f.dataset.id, 'PUT', {dayOfWeek: v('to')});
+      } else if (f.dataset.form === 'ex') {
+        await api(base + '/exercises/' + f.dataset.id, 'PUT', {dayOfWeek: v('day'), exerciseName: v('name'), muscleGroup: v('muscle'),
+          sets: +v('sets'), repsPerSet: +v('reps'), restSeconds: +v('rest')});
+      } else if (f.dataset.form === 'log') {
+        await api('/progress/logs', 'POST', {userId: ownerId(), exerciseName: f.dataset.name, date: v('date'),
+          weightKg: +v('kg'), sets: +v('sets'), reps: +v('reps'), note: v('note')});
+      }
+      const msg = {prog: 'Programa actualizado', move: 'Día cambiado', ex: 'Ejercicio actualizado', log: 'Peso registrado'}[f.dataset.form];
+      open = null; await load(p.id); toast(msg);
+    } catch (e) { showRule(box, e.message); }
+  });
 }
 
 $('#formProgram').onsubmit = async ev => {

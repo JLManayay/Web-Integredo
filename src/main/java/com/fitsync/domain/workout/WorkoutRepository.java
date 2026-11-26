@@ -12,4 +12,6 @@ public interface WorkoutRepository {
 
     /** Todos los programas de un usuario para la pantalla de listado. */
     List<WorkoutProgram> findAllByUserId(UUID userId);
+
+    void delete(WorkoutProgram program);
 }

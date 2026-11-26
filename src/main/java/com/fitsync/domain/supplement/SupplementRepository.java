@@ -12,4 +12,7 @@ public interface SupplementRepository {
     Optional<SupplementPlan> findById(UUID id);
 
     List<SupplementPlan> findAllByUserId(UUID userId);
+
+    /** Planes vinculados a un programa (para soltarlos si el programa se elimina). */
+    List<SupplementPlan> findAllByLinkedProgramId(UUID programId);
 }

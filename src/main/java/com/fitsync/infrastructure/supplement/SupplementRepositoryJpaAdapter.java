@@ -33,6 +33,11 @@ public class SupplementRepositoryJpaAdapter implements SupplementRepository {
         return jpaRepository.findByUserId(userId).stream().map(this::toDomain).toList();
     }
 
+    @Override
+    public List<SupplementPlan> findAllByLinkedProgramId(UUID programId) {
+        return jpaRepository.findByProgramId(programId).stream().map(this::toDomain).toList();
+    }
+
     private SupplementPlanJpaEntity toJpaEntity(SupplementPlan plan) {
         SupplementPlanJpaEntity entity = new SupplementPlanJpaEntity(
             plan.id(), plan.userId(), plan.linkedProgramId().orElse(null));

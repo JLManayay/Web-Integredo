@@ -84,7 +84,7 @@ async function shell(active) {
   const brand = applyBrand();
 
   const tabs = [['index.html','Semana','semana'],['entrenamiento.html','Entrenamiento','entreno'],
-    ['suplementos.html','Suplementación','supl'],['progreso.html','Progreso','progreso'],['plan.html','Mi plan','plan']];
+    ['suplementos.html','Suplementación','supl'],['progreso.html','Progreso','progreso'],['evolucion.html','Evolución','evolucion'],['plan.html','Mi plan','plan']];
   if (isCoach()) tabs.push(['atletas.html','Atletas','atletas']);
 
   const sub = brand ? '<small class="by">' + (ME.coach ? 'con ' : '') + esc(brand.name) + '</small>' : '';

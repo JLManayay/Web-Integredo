@@ -11,7 +11,7 @@ public final class SupplementPlan {
 
     private final UUID id;
     private final UUID userId;
-    private final UUID linkedProgramId; // puede ser null: el vínculo es opcional
+    private UUID linkedProgramId; // puede ser null: el vínculo es opcional
     private final List<SupplementDose> doses = new ArrayList<>();
 
     private SupplementPlan(UUID id, UUID userId, UUID linkedProgramId) {
@@ -49,6 +49,11 @@ public final class SupplementPlan {
             );
         }
         doses.add(new SupplementDose(UUID.randomUUID(), supplementName, amount, schedule));
+    }
+
+    /** El plan sigue existiendo, solo deja de estar atado a un programa. */
+    public void unlinkProgram() {
+        this.linkedProgramId = null;
     }
 
     public UUID id() { return id; }
