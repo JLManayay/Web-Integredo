@@ -20,6 +20,13 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+  # que el navegador pregunte siempre si las pantallas cambiaron (si no, tras desplegar se ve la versión vieja)
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          no-cache: true
+
 server:
   # 8082 para poder correr esta versión al mismo tiempo que la original (8081)
   port: 8082
