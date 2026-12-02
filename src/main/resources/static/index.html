@@ -3,7 +3,7 @@
 <body>
 <main class="wrap">
   <div class="page-head">
-    <div><h1 id="title">Tu semana</h1><p>Entrenamiento y suplementación en un solo tablero. Las dosis post-entreno aparecen solo los días que entrenas.</p></div>
+    <div><h1 id="title">Tu semana</h1><p>Lo de hoy arriba, listo para registrar tus pesos. Debajo, toda tu semana de entrenamiento y suplementación.</p></div>
     <button class="btn btn-ghost" id="btnSeed">Cargar datos de ejemplo</button>
   </div>
   <div id="today"></div>
@@ -12,7 +12,11 @@
 <script src="js/app.js"></script>
 <script>
 let programs = [], plans = [], progId = null, planId = null, reminderTimers = [];
+let T = null, WEEK = null, LAST = {}, LOGS_TODAY = [], editing = new Set(), quick = null;
 const REMIND_KEY = 'fitsync.reminders';
+const kgFmt = v => (Math.round(v * 100) / 100).toLocaleString('es-PE', {maximumFractionDigits: 2});
+const fechaLarga = d => new Date(d + 'T00:00:00').toLocaleDateString('es-PE', {weekday: 'long', day: 'numeric', month: 'long'});
+const diaDe = d => DAY_ES[DAYS[(new Date(d + 'T00:00:00').getDay() + 6) % 7]];
 
 async function load() {
   if (VIEW) $('#title').textContent = 'Semana de ' + VIEW.fullName;
@@ -20,56 +24,197 @@ async function load() {
   const saved = loadSelection();
   progId = programs.find(p => p.id === (progId || saved.progId)) ? (progId || saved.progId) : (programs[0] && programs[0].id) || null;
   planId = plans.find(p => p.id === (planId || saved.planId)) ? (planId || saved.planId) : defaultPlanFor(plans, progId);
-  render();
-  await loadToday();
+  await refresh();
 }
 
-/* ---------- Hoy: check-in y recordatorios ---------- */
-async function loadToday() {
-  const box = $('#today');
-  if (!progId && !planId) { box.innerHTML = ''; return; }
-  const q = '?' + [progId && 'programId=' + progId, planId && 'planId=' + planId].filter(Boolean).join('&') + ownerQS('&');
-  const t = await api('/today' + q);
-  const readOnly = !!VIEW;
-  const fecha = new Date(t.date + 'T00:00:00').toLocaleDateString('es-PE', {weekday: 'long', day: 'numeric', month: 'long'});
-  const items = [];
-  if (t.trainingDay) items.push('<label class="task' + (t.workoutDone ? ' done' : '') + '"><input type="checkbox" data-kind="WORKOUT" data-ref="' + progId + '"' +
-    (t.workoutDone ? ' checked' : '') + (readOnly ? ' disabled' : '') + '><span class="grow">Entrenamiento de hoy<small>' + esc(t.programName || '') + '</small></span>' +
-    '<span class="chip ' + (t.workoutDone ? 'ok' : 'warn') + '">' + (t.workoutDone ? 'Hecho' : 'Pendiente') + '</span></label>');
-  t.doses.forEach(d => {
-    const chip = d.status === 'TOMADA' ? ['ok', 'Tomada'] : d.status === 'ATRASADA' ? ['late', 'Atrasada'] : ['warn', 'Pendiente'];
-    items.push('<label class="task' + (d.status === 'TOMADA' ? ' done' : '') + '"><input type="checkbox" data-kind="DOSE" data-ref="' + d.id + '"' +
-      (d.status === 'TOMADA' ? ' checked' : '') + (readOnly ? ' disabled' : '') + '><span class="grow">' + esc(d.name) + '<small>' + d.grams + ' g · ' + d.time +
-      (d.postWorkout ? ' · post-entreno' : '') + '</small></span><span class="chip ' + chip[0] + '">' + chip[1] + '</span></label>');
-  });
-  const on = read(REMIND_KEY) === 'on';
-  box.innerHTML = '<div class="panel today"><div><h2>Hoy · ' + esc(fecha) + '</h2><p class="sub">' +
-    (t.trainingDay ? 'Día de entrenamiento.' : 'Día de descanso: solo las dosis fijas.') +
-    (readOnly ? ' Solo el atleta puede marcar lo que cumplió.' : ' Marca lo que ya cumpliste; cuenta para tu adherencia.') + '</p>' +
-    '<div class="tasks">' + (items.join('') || '<p class="empty">No hay nada programado para hoy.</p>') + '</div></div>' +
-    (readOnly ? '' : '<button class="btn ' + (on ? 'btn-ghost' : 'btn-teal') + '" id="btnRemind">' + (on ? 'Recordatorios activos' : 'Activar recordatorios') + '</button>') + '</div>';
+/** Trae lo de hoy, el estado de la semana, los últimos pesos y lo registrado hoy, y vuelve a pintar. */
+async function refresh() {
+  if (!progId && !planId) { $('#today').innerHTML = ''; render(); return; }
+  const q = [progId && 'programId=' + progId, planId && 'planId=' + planId].filter(Boolean).join('&') + ownerQS('&');
+  const [t, week, summaries] = await Promise.all([api('/today?' + q), api('/adherence/week?' + q), api('/progress/exercises' + ownerQS())]);
+  T = t; WEEK = week;
+  LAST = {}; summaries.forEach(s => LAST[s.exerciseName.toLowerCase()] = s);
+  LOGS_TODAY = await api('/progress/logs/by-date?date=' + t.date + ownerQS('&'));
+  renderToday(); render();
+}
 
-  if (!readOnly) {
-    box.querySelectorAll('input[type=checkbox]').forEach(cb => cb.onchange = async () => {
-      try {
-        await api('/adherence/check-ins', 'POST', {date: t.date, kind: cb.dataset.kind, refId: cb.dataset.ref,
-          programId: progId, planId: planId, done: cb.checked});
-        toast(cb.checked ? '¡Registrado!' : 'Marca quitada'); loadToday();
-      } catch (e) { cb.checked = !cb.checked; toast(e.message); }
+/* ---------- helpers de la rutina ---------- */
+const program = () => programs.find(p => p.id === progId);
+const dayOf = programDay => { const p = program(); return p && p.days.find(d => d.dayOfWeek === programDay); };
+function labelOf(programDay) {
+  const d = dayOf(programDay); if (!d) return 'Entreno del ' + DAY_ES[programDay].toLowerCase();
+  const groups = [...new Set(d.exercises.map(e => e.muscleGroup))].slice(0, 3).join(', ');
+  return 'Entreno del ' + DAY_ES[programDay].toLowerCase() + (groups ? ' · ' + groups : '');
+}
+const logFor = name => LOGS_TODAY.find(l => l.exerciseName.toLowerCase() === name.toLowerCase());
+
+/* ---------- fila de registro (también se usa en el registro rápido) ---------- */
+function rowHtml(e, key, opts = {}) {
+  const last = LAST[e.name.toLowerCase()];
+  const done = opts.log && !editing.has(key);
+  const info = '<div><b>' + esc(e.name) + '</b><small>' + (done
+    ? 'Registrado: ' + kgFmt(opts.log.weightKg) + ' kg × ' + opts.log.reps
+    : e.sets + ' × ' + e.repsPerSet + (last ? ' · último ' + kgFmt(last.lastKg) + ' kg' : ' · sin registros todavía')) + '</small></div>';
+  if (done) return '<div class="lrow ok" data-key="' + key + '">' + info + (opts.readOnly ? '' : '<div class="lctl"><button class="btn-sm" data-edit="' + key + '">Editar</button></div>') + '</div>';
+  if (opts.readOnly) return '<div class="lrow">' + info + '</div>';
+  const kg = opts.log ? opts.log.weightKg : (last ? last.lastKg : '');
+  const reps = opts.log ? opts.log.reps : e.repsPerSet;
+  return '<div class="lrow" data-key="' + key + '">' + info + '<div class="lctl">' +
+    '<button class="stepper" data-step="-2.5" aria-label="Restar 2,5 kg">−</button>' +
+    '<input type="number" class="kg" step="0.5" min="0" max="500" value="' + kg + '" placeholder="kg" aria-label="Peso en kg">' +
+    '<button class="stepper" data-step="2.5" aria-label="Sumar 2,5 kg">+</button>' +
+    '<em>kg ×</em><input type="number" class="reps" min="1" max="100" value="' + reps + '" aria-label="Repeticiones"><em>reps</em>' +
+    '<button class="btn-sm solid" data-save="' + key + '">Registrar</button></div><div class="lerr"></div></div>';
+}
+
+/** Conecta − / +, el campo de peso y Registrar de una fila. onSaved recibe (peso, reps, esRécord). */
+function wireRow(row, e, date, log, onSaved) {
+  if (!row) return;
+  const kg = $('.kg', row), reps = $('.reps', row), err = $('.lerr', row);
+  if (!kg) return;
+  row.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
+    const v = Math.min(500, Math.max(0, (parseFloat(kg.value) || 0) + parseFloat(b.dataset.step)));
+    kg.value = Math.round(v * 100) / 100; err.textContent = '';
+  });
+  kg.oninput = reps.oninput = () => { err.textContent = ''; };
+  $('[data-save]', row).onclick = async () => {
+    const v = parseFloat(kg.value), r = parseInt(reps.value, 10);
+    if (isNaN(v) || v < 0 || v > 500) { err.textContent = 'Escribe un peso entre 0 y 500 kg (0 = peso corporal).'; kg.focus(); return; }
+    if (isNaN(r) || r < 1 || r > 100) { err.textContent = 'Las repeticiones van de 1 a 100.'; reps.focus(); return; }
+    const last = LAST[e.name.toLowerCase()];
+    const record = last && v > +last.bestKg;
+    const body = {userId: ownerId(), exerciseName: e.name, date, weightKg: v, sets: e.sets, reps: r, note: log ? log.note : null};
+    try {
+      if (log) await api('/progress/logs/' + log.id, 'PUT', body);
+      else await api('/progress/logs', 'POST', body);
+      await onSaved(v, r, record);
+    } catch (ex) { err.textContent = ex.message; }
+  };
+}
+
+/* ---------- Hoy ---------- */
+function renderToday() {
+  const box = $('#today');
+  const t = T, readOnly = !!VIEW;
+  if (!t) { box.innerHTML = ''; return; }
+
+  // entrenos pendientes de días anteriores
+  const restOfWeek = WEEK.days.filter(d => d.date >= t.date).map(d => d.date);
+  const pend = t.pending.map(p => '<div class="pend"><span class="grow">Te quedó pendiente el ' + diaDe(p.date).toLowerCase() + ': <b>' +
+      esc(labelOf(p.programDay)) + '</b></span>' + (readOnly ? '' :
+      '<button class="btn-sm solid" data-hoy="' + p.date + '">Hacerlo hoy</button>' +
+      '<select data-dest="' + p.date + '">' + restOfWeek.map(d => '<option value="' + d + '">' + (d === t.date ? 'Hoy' : diaDe(d)) + '</option>').join('') + '</select>' +
+      '<button class="btn-sm" data-mover="' + p.date + '">Mover</button>') + '</div>').join('');
+
+  // ejercicios de cada entreno de hoy
+  let total = 0, logged = 0;
+  const sesHtml = t.sessions.map((s, si) => {
+    const d = dayOf(s.programDay);
+    const exs = d ? d.exercises : [];
+    total += exs.length;
+    const rows = exs.map((e, ei) => { const log = logFor(e.name); if (log) logged++; return rowHtml(e, si + ':' + ei, {log, readOnly}); }).join('');
+    const head = '<div class="ses-title">' + esc(labelOf(s.programDay)) + (s.moved ? ' <span class="chip">movido del ' + diaDe(s.originalDate).toLowerCase() + '</span>' +
+        (readOnly || s.done ? '' : ' <button class="link" data-back="' + s.refId + '">Devolver a su día</button>') : '') +
+      (s.done ? ' <span class="chip ok">Cumplido</span>' : (readOnly ? '' : ' <button class="link" data-done="' + si + '">Marcar como cumplido sin registrar pesos</button>')) + '</div>';
+    return head + (rows || '<p class="empty">Este día no tiene ejercicios en la rutina.</p>');
+  }).join('');
+
+  const pct = total ? Math.round(logged * 100 / total) : 0;
+  const titulo = !t.sessions.length ? 'Día de descanso'
+    : t.sessions.length > 1 ? t.sessions.length + ' entrenos hoy'
+    : 'Entreno del ' + DAY_ES[t.sessions[0].programDay].toLowerCase();
+
+  const doses = t.doses.map(d => {
+    const chip = d.status === 'TOMADA' ? ['ok', 'Tomada'] : d.status === 'ATRASADA' ? ['late', 'Atrasada'] : ['warn', 'Pendiente'];
+    return '<label class="task' + (d.status === 'TOMADA' ? ' done' : '') + '"><input type="checkbox" data-dose="' + d.id + '"' + (d.status === 'TOMADA' ? ' checked' : '') +
+      (readOnly ? ' disabled' : '') + '><span class="grow">' + esc(d.name) + '<small>' + d.grams + ' g · ' + d.time + (d.postWorkout ? ' · post-entreno' : '') +
+      '</small></span><span class="chip ' + chip[0] + '">' + chip[1] + '</span></label>';
+  }).join('');
+  const on = read(REMIND_KEY) === 'on';
+
+  box.innerHTML = pend + '<div class="hoy"><div class="hoy-head"><div><span class="tag">Hoy · ' + esc(fechaLarga(t.date)) + '</span>' +
+    '<h2>' + esc(titulo) + '</h2><small>' + (t.sessions.length
+      ? (readOnly ? 'Solo el atleta puede marcar lo que cumplió.' : 'El peso viene con tu último registro: ajústalo con − / + o escríbelo y pulsa Registrar.')
+      : 'Hoy no toca entrenar. Solo las dosis fijas.') + '</small></div>' +
+    (t.sessions.length ? '<div class="meter"><div class="track"><div class="fill" style="width:' + pct + '%"></div></div><span>' + logged + ' de ' + total +
+      ' ejercicios registrados' + (t.workoutDone ? ' · cumplido' : '') + '</span></div>' : '') + '</div>' +
+    '<div id="recordBox"></div>' + sesHtml +
+    (doses ? '<div class="doses"><div class="ses-title">Suplementos de hoy' + (readOnly ? '' : ' <button class="link" id="btnRemind">' + (on ? 'Recordatorios activos' : 'Activar recordatorios') + '</button>') +
+      '</div><div class="tasks">' + doses + '</div></div>' : '') + '</div>';
+
+  paintRecord();
+  if (readOnly) return;
+  const mover = async (from, to) => {
+    try { await api('/adherence/moves', 'POST', {programId: progId, planId, from, to}); toast(to === t.date ? 'Entreno agregado a hoy' : 'Entreno movido al ' + diaDe(to).toLowerCase()); await refresh(); }
+    catch (e) { toast(e.message); }
+  };
+  box.querySelectorAll('[data-hoy]').forEach(b => b.onclick = () => mover(b.dataset.hoy, t.date));
+  box.querySelectorAll('[data-mover]').forEach(b => b.onclick = () => mover(b.dataset.mover, $('[data-dest="' + b.dataset.mover + '"]', box).value));
+  box.querySelectorAll('[data-back]').forEach(b => b.onclick = async () => {
+    try { await api('/adherence/moves/' + b.dataset.back, 'DELETE'); toast('El entreno volvió a su día'); await refresh(); } catch (e) { toast(e.message); }
+  });
+  box.querySelectorAll('[data-done]').forEach(b => b.onclick = async () => {
+    const s = t.sessions[+b.dataset.done];
+    try { await checkIn(t.date, s.refId, true); toast('Entreno marcado como cumplido'); await refresh(); } catch (e) { toast(e.message); }
+  });
+  box.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { editing.add(b.dataset.edit); renderToday(); });
+  t.sessions.forEach((s, si) => {
+    const d = dayOf(s.programDay); if (!d) return;
+    d.exercises.forEach((e, ei) => {
+      const key = si + ':' + ei;
+      wireRow(box.querySelector('[data-key="' + key + '"]'), e, t.date, logFor(e.name), async (v, r, record) => {
+        editing.delete(key);
+        if (record) showRecord(e.name, v);
+        await refresh();
+        await autoComplete();
+      });
     });
-    $('#btnRemind').onclick = toggleReminders;
-    scheduleReminders(t);
+  });
+  box.querySelectorAll('[data-dose]').forEach(cb => cb.onchange = async () => {
+    try {
+      await api('/adherence/check-ins', 'POST', {date: t.date, kind: 'DOSE', refId: cb.dataset.dose, programId: progId, planId, done: cb.checked});
+      toast(cb.checked ? 'Dosis marcada' : 'Marca quitada'); await refresh();
+    } catch (e) { cb.checked = !cb.checked; toast(e.message); }
+  });
+  const br = $('#btnRemind'); if (br) br.onclick = toggleReminders;
+  scheduleReminders(t);
+}
+
+const checkIn = (date, refId, done) => api('/adherence/check-ins', 'POST', {date, kind: 'WORKOUT', refId, programId: progId, planId, done});
+
+/** Cuando todos los ejercicios de un entreno de hoy tienen peso, el entreno se marca solo como cumplido. */
+async function autoComplete() {
+  let changed = false;
+  for (const s of T.sessions) {
+    const d = dayOf(s.programDay);
+    if (s.done || !d || !d.exercises.length) continue;
+    if (d.exercises.every(e => logFor(e.name))) {
+      try { await checkIn(T.date, s.refId, true); changed = true; toast('Entreno completo: quedó marcado como cumplido'); } catch (e) { /* lo marca a mano */ }
+    }
   }
+  if (changed) await refresh();
+}
+
+// el aviso de récord se guarda aparte para que siga visible aunque la tarjeta se vuelva a pintar
+let recordMsg = '', recordTimer = null;
+function showRecord(name, v) {
+  recordMsg = 'Nuevo récord en ' + name + ': ' + kgFmt(v) + ' kg';
+  paintRecord();
+  clearTimeout(recordTimer); recordTimer = setTimeout(() => { recordMsg = ''; paintRecord(); }, 6000);
+}
+function paintRecord() {
+  const box = $('#recordBox');
+  if (box) box.innerHTML = recordMsg ? '<div class="record">' + esc(recordMsg) + '</div>' : '';
 }
 
 /** Recordatorios en el navegador: avisan a la hora de cada dosis pendiente mientras FitSync esté abierto. */
 async function toggleReminders() {
-  if (read(REMIND_KEY) === 'on') { store(REMIND_KEY, null); toast('Recordatorios desactivados'); return loadToday(); }
+  if (read(REMIND_KEY) === 'on') { store(REMIND_KEY, null); toast('Recordatorios desactivados'); return renderToday(); }
   if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission();
   store(REMIND_KEY, 'on');
   toast(('Notification' in window && Notification.permission === 'granted')
     ? 'Te avisaremos a la hora de cada dosis' : 'Te avisaremos dentro de la página (el navegador bloqueó las notificaciones)');
-  loadToday();
+  renderToday();
 }
 function scheduleReminders(t) {
   reminderTimers.forEach(clearTimeout); reminderTimers = [];
@@ -86,44 +231,82 @@ function notify(d) {
   const body = d.name + ' · ' + d.grams + ' g' + (d.postWorkout ? ' (post-entreno)' : '');
   if ('Notification' in window && Notification.permission === 'granted') new Notification('Hora de tu dosis', {body});
   toast('Hora de tu dosis: ' + body);
-  loadToday();
+  refresh();
 }
 
 /* ---------- tablero semanal ---------- */
+const ST = {DONE: ['ok', 'Cumplido'], TODAY: ['hoy', 'Hoy'], PENDING: ['warn', 'Pendiente'], MISSED: ['warn', 'No se hizo'], FUTURE: ['moved', 'Por hacer']};
+
 function render() {
   const box = $('#content');
   if (!programs.length) {
     box.innerHTML = '<div class="panel"><h2>Todavía no hay nada que mostrar</h2><p class="empty">Crea un programa en <a href="entrenamiento.html">Entrenamiento</a> y un plan en <a href="suplementos.html">Suplementación</a>, o carga datos de ejemplo para ver el tablero completo.</p></div>';
     return;
   }
-  const prog = programs.find(p => p.id === progId);
+  const prog = program();
   const plan = plans.find(p => p.id === planId);
   const doses = plan ? [...plan.doses].sort((a, b) => a.timeOfDay.localeCompare(b.timeOfDay)) : [];
-  const byDay = {}; prog.days.forEach(d => byDay[d.dayOfWeek] = d);
   const trainDays = prog.days.filter(d => d.exercises.length).length;
   const totalEx = prog.days.reduce((n, d) => n + d.exercises.length, 0);
+  const today = T ? T.date : null;
 
-  const cols = DAYS.map(day => {
-    const d = byDay[day];
-    const training = !!d;
-    const fixed = doses.filter(x => !x.relativeToWorkout);
-    const post = training ? doses.filter(x => x.relativeToWorkout) : [];
-    const ex = training ? (d.exercises.length ? d.exercises.map(e =>
-      '<div class="blk">' + esc(e.name) + '<small>' + e.reps + ' · ' + esc(e.muscleGroup) + '</small></div>').join('') : '<p class="empty">Sin ejercicios</p>') : '<p class="empty">Descanso</p>';
-    const dz = fixed.concat(post).sort((a, b) => a.timeOfDay.localeCompare(b.timeOfDay)).map(x =>
+  const cols = DAYS.map((day, i) => {
+    const info = WEEK ? WEEK.days[i] : null;
+    const date = info ? info.date : null;
+    const sessions = info ? info.sessions : (prog.days.find(d => d.dayOfWeek === day) ? [{programDay: day, status: 'FUTURE'}] : []);
+    const trains = sessions.some(s => s.status !== 'MOVED_AWAY');
+    const isToday = date && date === today;
+    const pendiente = sessions.some(s => s.status === 'PENDING');
+    let body = '';
+    sessions.forEach(s => {
+      if (s.status === 'MOVED_AWAY') { body += '<div class="st moved">Movido al ' + diaDe(s.toDate).toLowerCase() + '</div>'; return; }
+      const st = ST[s.status] || ST.FUTURE;
+      const moved = s.fromDate && s.toDate && s.fromDate !== s.toDate;
+      body += '<div class="st ' + st[0] + '">' + st[1] + (moved ? ' · entreno del ' + diaDe(s.fromDate).toLowerCase() : '') + '</div>';
+      const d = dayOf(s.programDay);
+      body += d && d.exercises.length ? d.exercises.map((e, ei) =>
+        '<button class="blk" data-q="' + i + '|' + s.programDay + '|' + ei + '">' + esc(e.name) + '<small>' + e.reps + ' · ' + esc(e.muscleGroup) + '</small></button>').join('')
+        : '<p class="empty">Sin ejercicios</p>';
+    });
+    if (!trains && !sessions.length) body += '<p class="empty">Descanso</p>';
+    const post = trains ? doses.filter(x => x.relativeToWorkout) : [];
+    const dz = doses.filter(x => !x.relativeToWorkout).concat(post).sort((a, b) => a.timeOfDay.localeCompare(b.timeOfDay)).map(x =>
       '<div class="blk dose">' + esc(x.supplementName) + '<small>' + x.grams + ' g · ' + x.timeOfDay + (x.relativeToWorkout ? ' · post-entreno' : '') + '</small></div>').join('');
-    return '<div class="col ' + (training ? 'train' : 'rest') + '"><h3>' + DAY_ES[day] + '<span class="tag">' + (training ? 'Entrenas' : 'Descanso') + '</span></h3>' +
-      ex + (dz ? '<div class="sep">Suplementos</div>' + dz : '') + '</div>';
+    return '<div class="col ' + (trains ? 'train' : 'rest') + (isToday ? ' dayhoy' : '') + (pendiente ? ' pendcol' : '') + '"><h3>' + DAY_ES[day] +
+      '<span class="tag">' + (isToday ? 'Hoy' : date ? new Date(date + 'T00:00:00').getDate() : '') + '</span></h3>' +
+      body + (dz ? '<div class="sep">Suplementos</div>' + dz : '') + '</div>';
   }).join('');
 
   box.innerHTML = pickers(programs, plans, progId, planId) +
     '<div class="stats"><span><b>' + trainDays + '</b>días de entrenamiento</span><span><b>' + totalEx + '</b>ejercicios</span><span><b>' + doses.length + '</b>dosis en el plan</span><span><b>' + (7 - prog.days.length) + '</b>días de descanso</span></div>' +
-    '<div class="legend"><span><i style="background:var(--coral)"></i>Entrenamiento</span><span><i style="background:var(--teal)"></i>Suplementación</span></div>' +
-    '<div class="board">' + cols + '</div>';
+    '<div class="legend"><span><i style="background:var(--coral)"></i>Entrenamiento (toca un ejercicio para registrar su peso)</span><span><i style="background:var(--teal)"></i>Suplementación</span></div>' +
+    '<div class="board">' + cols + '</div><div id="quick"></div>';
 
-  $('#selProg').onchange = e => { progId = e.target.value; planId = defaultPlanFor(plans, progId); saveSelection(progId, planId); render(); loadToday(); };
-  $('#selPlan').onchange = e => { planId = e.target.value || null; saveSelection(progId, planId); render(); loadToday(); };
+  $('#selProg').onchange = e => { progId = e.target.value; planId = defaultPlanFor(plans, progId); saveSelection(progId, planId); refresh(); };
+  $('#selPlan').onchange = e => { planId = e.target.value || null; saveSelection(progId, planId); refresh(); };
   saveSelection(progId, planId);
+  box.querySelectorAll('[data-q]').forEach(b => b.onclick = () => openQuick(...b.dataset.q.split('|')));
+}
+
+/** Registro rápido desde cualquier día del tablero, sin salir de la pantalla. */
+async function openQuick(colIdx, programDay, exIdx) {
+  const e = dayOf(programDay).exercises[+exIdx];
+  const colDate = WEEK.days[+colIdx].date;
+  const date = colDate > T.date ? T.date : colDate;
+  const logs = date === T.date ? LOGS_TODAY : await api('/progress/logs/by-date?date=' + date + ownerQS('&'));
+  const log = logs.find(l => l.exerciseName.toLowerCase() === e.name.toLowerCase());
+  const box = $('#quick');
+  const readOnly = false;
+  box.innerHTML = '<div class="quick"><div class="qh"><span>Registro rápido · ' + esc(fechaLarga(date)) + (colDate > T.date ? ' (ese día todavía no llega; se registra hoy)' : '') + '</span>' +
+    '<button class="btn-sm" id="qClose">Cerrar</button></div>' + rowHtml(e, 'q', {log: log && !editing.has('q') ? log : null, readOnly}) + '</div>';
+  $('#qClose').onclick = () => { box.innerHTML = ''; };
+  wireRow(box.querySelector('[data-key="q"]'), e, date, log, async (v, r, record) => {
+    box.innerHTML = '<div class="quick"><div class="record" style="margin:0">' + esc(e.name) + ': ' + kgFmt(v) + ' kg × ' + r + ' registrado' + (record ? ' · nuevo récord' : '') + '</div></div>';
+    await refresh();
+    if (date === T.date) await autoComplete();
+    setTimeout(() => { const q = $('#quick'); if (q) q.innerHTML = ''; }, 3500);
+  });
+  box.scrollIntoView({behavior: 'smooth', block: 'nearest'});
 }
 
 /** Crea un programa PPL de 6 días con un plan de suplementos vinculado. */

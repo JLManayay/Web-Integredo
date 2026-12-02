@@ -55,6 +55,12 @@ public class ProgressController {
         return queries.summaries(guard.resolveOwner(me, userId));
     }
 
+    @GetMapping("/logs/by-date")
+    public List<WeightResponse> onDate(CurrentUser me, @RequestParam LocalDate date,
+                                       @RequestParam(required = false) UUID userId) {
+        return queries.onDate(guard.resolveOwner(me, userId), date).stream().map(WeightResponse::from).toList();
+    }
+
     @GetMapping("/logs")
     public HistoryResponse history(CurrentUser me, @RequestParam String exercise,
                                    @RequestParam(required = false) UUID userId) {

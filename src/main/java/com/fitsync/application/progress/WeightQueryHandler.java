@@ -34,6 +34,11 @@ public class WeightQueryHandler {
             .toList();
     }
 
+    /** Lo registrado en una fecha (para mostrar qué ejercicios de hoy ya tienen peso). */
+    public List<WeightLog> onDate(UUID userId, java.time.LocalDate date) {
+        return logs.findAllByUserId(userId).stream().filter(l -> l.date().equals(date)).toList();
+    }
+
     /** Registros de un ejercicio, del más reciente al más antiguo. */
     public List<WeightLog> history(UUID userId, String exerciseName) {
         String key = exerciseName == null ? "" : exerciseName.trim().toLowerCase();

@@ -18,6 +18,9 @@ Esta carpeta es la versión ampliada. Agrega lo que la landing ofrecía y faltab
 | Recordatorios de dosis | panel Hoy de `index.html` | Estado de cada dosis del día (pendiente, atrasada, tomada) y aviso del navegador a la hora de cada una mientras FitSync está abierto. |
 | Editar y eliminar (v2.1) | `entrenamiento.html`, contexto `workout` | Cambiar nombre y división del programa, mover un día a otro, editar cualquier dato de un ejercicio (incluso su día) y eliminar ejercicios, días o el programa. Un programa publicado no puede quedarse sin ejercicios. |
 | Registro de pesos (v2.1) | `evolucion.html` y botón «+ Peso», contexto `progress` | Peso, series y reps por ejercicio y fecha; último peso, récord, cambio desde el inicio, 1RM estimado y gráfica. Los registros se pueden editar o eliminar. |
+| Entreno de hoy y registro rápido (v2.2) | `index.html` | Tarjeta de hoy destacada con cada ejercicio listo para registrar (− / + de 2,5 kg o peso escrito, reps), aviso de récord y entreno marcado como cumplido al registrar todos. En el tablero, tocar un ejercicio abre el registro rápido. |
+| Entrenos pendientes (v2.2) | `index.html`, contexto `tracking` (`WorkoutMove`) | Un entreno que no se hizo se pasa a hoy o a otro día de la misma semana; la rutina y los demás días no cambian. Se puede deshacer si aún no se cumplió. |
+| Semanas anteriores (v2.2) | `progreso.html`, `WeekReview` | Navegar entre semanas: adherencia, entrenos cumplidos, pesos registrados, récords y detalle día por día (solo Pro). |
 
 **Cuentas de prueba** (se crean al arrancar): `demo@fitsync.com` (atleta) y `entrenador@fitsync.com` (entrenador), ambas con la contraseña `demo1234`.
 

@@ -3,57 +3,100 @@
 <body>
 <main class="wrap">
   <div class="page-head">
-    <div><h1>Progreso</h1><p>Adherencia: qué porcentaje de lo planificado (entrenamientos y dosis) se cumplió cada semana.</p></div>
+    <div><h1>Progreso</h1><p>Cómo te fue cada semana: entrenos cumplidos, dosis tomadas, pesos registrados y récords. Navega entre semanas o toca una barra del historial.</p></div>
   </div>
   <div id="content"></div>
 </main>
+<style>
+.wknav{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
+.wknav .mid{text-align:center}
+.wknav .mid b{display:block;font:600 18px 'Space Grotesk',sans-serif}
+.wknav .mid span{font-size:13px;color:var(--text-mid)}
+.kpis.k4{grid-template-columns:repeat(4,1fr)}
+.drow{display:grid;grid-template-columns:110px minmax(0,1fr) auto auto;gap:14px;align-items:center;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.drow:first-of-type{border-top:none}
+.drow .d{color:var(--text-mid)}
+.drow .d b{display:block;color:var(--text-hi);font-weight:600}
+.drow .mini{font-size:12.5px;color:var(--text-mid);white-space:nowrap}
+.bar{cursor:pointer;border:none;background:none;font:inherit;padding:0}
+.bar.sel i{background:var(--coral)}
+.bar:not(.sel) i{background:var(--teal)}
+@media(max-width:860px){.kpis.k4{grid-template-columns:1fr 1fr}.drow{grid-template-columns:90px 1fr}.drow .mini{grid-column:2}}
+</style>
 <script src="js/app.js"></script>
 <script>
-let programs = [], plans = [], progId = null, planId = null;
-const DIA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+let programs = [], plans = [], progId = null, planId = null, history = null, sel = null;
+const fmt = d => new Date(d + 'T00:00:00').toLocaleDateString('es-PE', {day: 'numeric', month: 'short'});
+const diaDe = d => DAY_ES[DAYS[(new Date(d + 'T00:00:00').getDay() + 6) % 7]];
+const ST = {DONE: ['ok', 'Cumplido'], TODAY: ['warn', 'Hoy, por hacer'], PENDING: ['warn', 'Pendiente'], MISSED: ['late', 'No se hizo'], FUTURE: ['', 'Por hacer']};
 
 async function load() {
   [programs, plans] = await Promise.all([listPrograms(), listPlans()]);
   const saved = loadSelection();
   progId = programs.find(p => p.id === saved.progId) ? saved.progId : (programs[0] && programs[0].id) || null;
   planId = plans.find(p => p.id === saved.planId) ? saved.planId : defaultPlanFor(plans, progId);
-  render();
+  await loadHistory();
+}
+
+const qs = () => [progId && 'programId=' + progId, planId && 'planId=' + planId].filter(Boolean).join('&') + ownerQS('&');
+
+async function loadHistory() {
+  if (!programs.length && !plans.length) {
+    $('#content').innerHTML = '<div class="panel"><p class="empty">Todavía no hay programa ni plan. Créalos o carga los datos de ejemplo en <a href="index.html">Semana</a>.</p></div>';
+    return;
+  }
+  history = await api('/adherence/history?weeks=12&' + qs());
+  sel = history.weeks.length - 1;
+  await render();
+}
+
+function labelOf(programDay) {
+  const p = programs.find(x => x.id === progId);
+  const d = p && p.days.find(x => x.dayOfWeek === programDay);
+  const groups = d ? [...new Set(d.exercises.map(e => e.muscleGroup))].slice(0, 3).join(', ') : '';
+  return 'Entreno del ' + DAY_ES[programDay].toLowerCase() + (groups ? ' · ' + groups : '');
 }
 
 async function render() {
   const box = $('#content');
-  if (!programs.length && !plans.length) {
-    box.innerHTML = '<div class="panel"><p class="empty">Todavía no hay programa ni plan. Créalos o carga los datos de ejemplo en <a href="index.html">Semana</a>.</p></div>';
-    return;
-  }
-  const q = '?weeks=8' + (progId ? '&programId=' + progId : '') + (planId ? '&planId=' + planId : '') + ownerQS('&');
-  const h = await api('/adherence/history' + q);
-  const cur = h.weeks[h.weeks.length - 1];
-  const prev = h.weeks.length > 1 ? h.weeks[h.weeks.length - 2] : null;
-  const fmt = d => new Date(d + 'T00:00:00').toLocaleDateString('es-PE', {day: 'numeric', month: 'short'});
+  const wk = history.weeks[sel];
+  const w = await api('/adherence/week?start=' + wk.weekStart + '&' + qs());
+  const actual = sel === history.weeks.length - 1;
 
-  const dayBars = cur.days.map(d => {
-    const pct = d.expected ? Math.round(d.done * 100 / d.expected) : 0;
-    return '<div class="bar' + (d.date === cur.days[cur.days.length - 1].date ? ' cur' : '') + '"><em>' + (d.expected ? pct + '%' : '—') +
-      '</em><i style="height:' + Math.max(pct, 1) + '%"></i></div>';
+  const rows = w.days.map(d => {
+    const ses = d.sessions.map(s => {
+      if (s.status === 'MOVED_AWAY') return '<span class="chip">Movido al ' + diaDe(s.toDate).toLowerCase() + '</span>';
+      const st = ST[s.status] || ST.FUTURE;
+      const moved = s.fromDate !== s.toDate;
+      return '<span>' + esc(labelOf(s.programDay)) + (moved ? ' <small style="color:var(--text-mid)">(movido del ' + diaDe(s.fromDate).toLowerCase() + ')</small>' : '') +
+        '</span> <span class="chip ' + st[0] + '">' + st[1] + '</span>';
+    }).join('<br>') || '<span style="color:var(--text-mid)">Descanso</span>';
+    return '<div class="drow"><div class="d"><b>' + diaDe(d.date) + '</b>' + fmt(d.date) + '</div><div>' + ses + '</div>' +
+      '<span class="mini">' + (d.dosesExpected ? d.dosesDone + ' / ' + d.dosesExpected + ' dosis' : '') + '</span>' +
+      '<span class="mini">' + (d.weightsLogged ? d.weightsLogged + ' pesos' : '') + '</span></div>';
   }).join('');
-  const dayAxis = cur.days.map(d => '<span>' + DIA[new Date(d.date + 'T00:00:00').getDay()] + '</span>').join('');
 
-  const weekBars = h.weeks.map((w, i) => '<div class="bar' + (i === h.weeks.length - 1 ? ' cur' : '') + '"><em>' + w.percent + '%</em><i style="height:' + Math.max(w.percent, 1) + '%"></i></div>').join('');
-  const weekAxis = h.weeks.map(w => '<span>' + fmt(w.weekStart) + '</span>').join('');
+  const bars = history.weeks.map((x, i) => '<button class="bar' + (i === sel ? ' sel' : '') + '" data-i="' + i + '" aria-label="Semana del ' + fmt(x.weekStart) + '"><em>' + x.percent + '%</em><i style="height:' + Math.max(x.percent, 1) + '%"></i></button>').join('');
+  const axis = history.weeks.map(x => '<span>' + fmt(x.weekStart) + '</span>').join('');
 
   box.innerHTML = pickers(programs, plans, progId, planId) +
-    '<div class="kpis"><div class="kpi"><b>' + cur.percent + '%</b><span>adherencia esta semana</span></div>' +
-    '<div class="kpi"><b>' + cur.done + ' / ' + cur.expected + '</b><span>cumplidos de lo planificado hasta hoy</span></div>' +
-    '<div class="kpi"><b>' + (prev ? (cur.percent - prev.percent >= 0 ? '+' : '') + (cur.percent - prev.percent) + ' pts' : '—') + '</b><span>' +
-    (prev ? 'frente a la semana pasada' : 'comparación semanal (plan Pro)') + '</span></div></div>' +
-    '<div class="panel"><h2>Esta semana, día por día</h2><div class="bars">' + dayBars + '</div><div class="axis">' + dayAxis + '</div></div>' +
-    (h.limited
-      ? '<div class="upsell">El historial de las últimas semanas es parte del <b>plan Pro</b>. Con Gratis ves solo la semana actual. <a href="plan.html">Ver planes</a></div>'
-      : '<div class="panel" style="margin-top:20px"><h2>Historial de las últimas ' + h.weeks.length + ' semanas</h2><div class="bars">' + weekBars + '</div><div class="axis">' + weekAxis + '</div></div>');
+    '<div class="wknav"><button class="btn btn-ghost" id="prev"' + (sel === 0 ? ' disabled' : '') + '>← Anterior</button>' +
+    '<div class="mid"><b>Semana del ' + fmt(w.weekStart) + (actual ? ' (actual)' : '') + '</b><span>Semana ' + (sel + 1) + ' de ' + history.weeks.length + '</span></div>' +
+    '<button class="btn btn-ghost" id="next"' + (actual ? ' disabled' : '') + '>Siguiente →</button></div>' +
+    '<div class="kpis k4"><div class="kpi"><b>' + w.adherence.percent + '%</b><span>adherencia' + (actual ? ' hasta hoy' : '') + '</span></div>' +
+    '<div class="kpi"><b>' + w.workoutsDone + ' / ' + w.workoutsPlanned + '</b><span>entrenos cumplidos</span></div>' +
+    '<div class="kpi"><b>' + w.weightsLogged + '</b><span>pesos registrados</span></div>' +
+    '<div class="kpi"><b>' + w.records + '</b><span>récords nuevos</span></div></div>' +
+    '<div class="panel"><h2>Día por día</h2>' + rows + '</div>' +
+    (history.limited
+      ? '<div class="upsell">Ver las semanas anteriores es parte del <b>plan Pro</b>. Con Gratis ves solo la semana actual. <a href="plan.html">Ver planes</a></div>'
+      : '<div class="panel" style="margin-top:20px"><h2>Historial de las últimas ' + history.weeks.length + ' semanas</h2><div class="bars">' + bars + '</div><div class="axis">' + axis + '</div></div>');
 
-  $('#selProg').onchange = e => { progId = e.target.value; planId = defaultPlanFor(plans, progId); saveSelection(progId, planId); render(); };
-  $('#selPlan').onchange = e => { planId = e.target.value || null; saveSelection(progId, planId); render(); };
+  $('#prev').onclick = () => { if (sel > 0) { sel--; render(); } };
+  $('#next').onclick = () => { if (sel < history.weeks.length - 1) { sel++; render(); } };
+  box.querySelectorAll('.bar[data-i]').forEach(b => b.onclick = () => { sel = +b.dataset.i; render(); window.scrollTo({top: 0, behavior: 'smooth'}); });
+  $('#selProg').onchange = e => { progId = e.target.value; planId = defaultPlanFor(plans, progId); saveSelection(progId, planId); loadHistory(); };
+  $('#selPlan').onchange = e => { planId = e.target.value || null; saveSelection(progId, planId); loadHistory(); };
 }
 start('progreso', load);
 </script>

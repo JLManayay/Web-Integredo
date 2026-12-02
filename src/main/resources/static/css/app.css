@@ -216,3 +216,46 @@ table.simple td .mini-acts{justify-content:flex-end}
   .ex.edit{grid-template-columns:1fr}
   .athletes .row-a{grid-template-columns:1fr}
 }
+
+/* ---- 2.2: entreno de hoy, registro rápido de pesos y entrenos pendientes ---- */
+.pend{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#3a2f16;border:1px solid #6b5420;color:#f5c26b;border-radius:var(--r-sm);padding:10px 14px;margin-bottom:12px;font-size:14px}
+.pend .grow{flex:1;min-width:200px}
+.pend select{width:auto;padding:6px 8px;font-size:13px}
+.hoy{border:2px solid var(--coral);border-radius:var(--r-md);background:var(--surface);padding:18px 20px;margin-bottom:22px}
+.hoy-head{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.hoy-head .tag{display:inline-block;font-size:12px;font-weight:600;background:var(--coral);color:#1A0E0A;padding:3px 10px;border-radius:99px}
+.hoy-head h2{font-size:22px;margin:8px 0 2px}
+.hoy-head small{display:block;color:var(--text-mid);font-size:13px}
+.meter{width:200px;max-width:100%}
+.meter .track{height:8px;background:var(--bg);border-radius:4px;overflow:hidden}
+.meter .fill{height:8px;background:var(--teal);border-radius:4px;transition:width .3s}
+.meter span{display:block;font-size:12.5px;color:var(--text-mid);margin-top:5px;text-align:right}
+.ses-title{font:600 13px 'Inter',sans-serif;color:var(--text-mid);margin:14px 0 6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.lrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 12px;margin-bottom:6px}
+.lrow b{display:block;font-size:14.5px;font-weight:600}
+.lrow small{display:block;color:var(--text-mid);font-size:12.5px}
+.lrow.ok{border-color:#1f5c56;background:var(--teal-dim)}
+.lrow.ok small{color:var(--teal)}
+.lctl{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.lctl input{width:76px;text-align:center;padding:6px 6px;font-size:14px}
+.lctl input.reps{width:56px}
+.lctl em{font-style:normal;font-size:12.5px;color:var(--text-mid)}
+.stepper{width:32px;height:32px;padding:0;border-radius:var(--r-sm);border:1px solid var(--line);background:var(--surface-alt);color:var(--text-hi);font-size:18px;line-height:1;cursor:pointer}
+.stepper:hover{border-color:var(--text-mid)}
+.lerr{grid-column:1/-1;color:var(--danger);font-size:12.5px}
+.record{background:var(--teal-dim);color:var(--teal);border-radius:var(--r-sm);padding:8px 12px;font-size:13.5px;margin-bottom:8px}
+.hoy .doses{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.col.dayhoy{border:2px solid var(--coral);background:var(--surface-alt);opacity:1}
+.col.pendcol{border-color:#6b5420}
+.col .st{font-size:11.5px;font-weight:600;margin-bottom:8px}
+.st.ok{color:var(--teal)}.st.warn{color:#f5c26b}.st.moved{color:var(--text-mid)}.st.hoy{color:var(--coral)}
+button.blk{display:block;width:100%;text-align:left;border:1px solid transparent;color:inherit;font:inherit;cursor:pointer}
+button.blk:hover{border-color:var(--text-low)}
+.blk.logged{outline:1px solid #1f5c56}
+.quick{background:var(--surface);border:1px solid var(--text-low);border-radius:var(--r-md);padding:14px 16px;margin-top:14px}
+.quick .qh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;color:var(--text-mid);font-size:13px}
+@media(max-width:700px){
+  .lrow{grid-template-columns:1fr}
+  .lctl{justify-content:flex-start}
+  .hoy{padding:14px}
+}
